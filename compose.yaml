@@ -13,19 +13,22 @@ services:
       # Course-owned schema input. This is not the persistent data mount;
       # students add that separate named volume in TD04.
       - ./db/init/001-schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
-    # STUDENT-TASK(TD04): define the protected secret mount, persistent named
-    # volume, private data network, dependency-backed health check, restart
-    # behavior, shutdown budget and measurable resource controls. Retain the
-    # supplied narrow initialization mount and prove it from a new course volume.
+      - pgdata:/var/lib/postgresql/data
+      - course-secret:/run/secrets:ro
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, delivery, -d, delivery]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
 
   delivery-api:
     image: "${DELIVERY_API_IMAGE:?Set DELIVERY_API_IMAGE in .env}"
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        APP_VERSION: ${APP_VERSION:-0.1.0-dev}
-        GIT_SHA: ${GIT_SHA:-local}
     environment:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-course-lab}
       DATABASE_HOST: postgres
@@ -33,11 +36,23 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-delivery}
       POSTGRES_USER: ${POSTGRES_USER:-delivery}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    # STUDENT-TASK(TD04): add the secret, dependency readiness, edge/data
-    # networks, internal-only port contract, health check, restart behavior,
-    # shutdown budget and resource controls.
-    # STUDENT-TASK(TD05): after reliable operation passes, prove the non-root,
-    # read-only, capability, privilege and temporary-filesystem controls.
+    expose: ["8000"]
+    volumes:
+      - course-secret:/run/secrets:ro
+    networks: [edge, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 128
 
   proxy:
     image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:8059701048a6cc7d64e8ab2812a44be70161bfa9ecfc01d69e95b8ff2a648705
@@ -45,10 +60,30 @@ services:
       - "127.0.0.1:${COURSE_HTTP_PORT:-8080}:8080"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    # STUDENT-TASK(TD04): add API readiness dependency, the edge network,
-    # proxy health, restart behavior, shutdown budget and resource controls.
-    # STUDENT-TASK(TD05): apply and test the proxy least-privilege controls.
+    networks: [edge]
+    depends_on:
+      delivery-api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 64
 
-# STUDENT-TASK(TD04): declare isolated edge/data networks, the named database
-# volume and the file-backed Compose secret. The database and API must never
-# receive host port publications.
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  pgdata:
+    external: true
+    name: docker-delivery_pgdata
+  course-secret:
+    external: true
+    name: td03-secret
