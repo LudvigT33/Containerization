@@ -25,6 +25,10 @@ LABEL org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.source="${SOURCE_URL}"
 
 
+ENV APP_VERSION="${APP_VERSION}" \
+    GIT_SHA="${GIT_SHA}"
+
+    
 COPY --from=builder /install /usr/local
 
 WORKDIR /app
