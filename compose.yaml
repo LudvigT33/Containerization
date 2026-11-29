@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-delivery}
       POSTGRES_USER: ${POSTGRES_USER:-delivery}
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password.txt
     volumes:
       # Course-owned schema input. This is not the persistent data mount;
       # students add that separate named volume in TD04.
@@ -29,13 +29,19 @@ services:
 
   delivery-api:
     image: "${DELIVERY_API_IMAGE:?Set DELIVERY_API_IMAGE in .env}"
+    user: "10001:10001"
+    group_add: ["20001"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
     environment:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-course-lab}
       DATABASE_HOST: postgres
       DATABASE_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-delivery}
       POSTGRES_USER: ${POSTGRES_USER:-delivery}
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password.txt
     expose: ["8000"]
     volumes:
       - course-secret:/run/secrets:ro
@@ -56,8 +62,13 @@ services:
 
   proxy:
     image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:8059701048a6cc7d64e8ab2812a44be70161bfa9ecfc01d69e95b8ff2a648705
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
     ports:
-      - "127.0.0.1:${COURSE_HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     networks: [edge]
@@ -86,4 +97,4 @@ volumes:
     name: docker-delivery_pgdata
   course-secret:
     external: true
-    name: td03-secret
+    name: docker-delivery_course-secret
