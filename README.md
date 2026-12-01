@@ -41,3 +41,55 @@ These app tests do not validate your Dockerfile, Compose or release workflow.
 Keep credentials, secrets, backups and local environments out of Git. Only the
 proxy may publish a host port, on loopback. Use the course SSH tunnel instructions
 for your own remote server. Ask on Discord remotely or Badr on campus.
+
+## Run the TD04–TD05 stack
+
+Use Bash on the Docker host. The existing TD03 volumes are external to Compose.
+The API and PostgreSQL expect the protected file originally provisioned at
+`/run/secrets/postgres_password`. Keep the existing file permissions and both
+volumes. Only the proxy publishes a port.
+
+```bash
+docker compose --env-file release.env -p docker-delivery config --quiet
+docker compose --env-file release.env -p docker-delivery up -d --no-build --wait --wait-timeout 120
+bash scripts/smoke.sh
+bash scripts/regression.sh
+bash scripts/verify_runtime_contract.sh
+```
+
+Run the regression on the course deployment with the two saved TD03 records.
+It adds a test item, recreates only the API, and verifies the same item and
+image after replacement. When operating an initialized TD06 deployment, export
+`DELIVERY_API_IMAGE` from `deploy/state/current-image` before direct Compose or
+regression commands. That value takes precedence over the TD03 baseline in
+`release.env`.
+
+## TD06 release operation
+
+PRs validate the definition and run the API tests. The coursework release branch
+can build and publish a candidate, scan that registry digest and export a
+checksummed release bundle. The release gate rejects fixed High or Critical
+findings. Local fixture builds and smoke tests are recorded in evidence/TD06.
+
+The TD06 delivery validator checks the TD05 secret contract. PostgreSQL and the
+API mount the external `docker-delivery_course-secret` volume read-only at
+`/run/secrets` and use `/run/secrets/postgres_password.txt`. The API runs as
+`10001:10001` with supplementary GID `20001` for secret access.
+
+For an authorized release, save the successful run identity in
+`evidence/TD06/ci-run.json` and download its `release` artifact into
+`evidence/TD06/ci/`. An independent reviewer must supply the course approval
+record at `evidence/TD06/APPROVAL.md` for the exact candidate and previous digest.
+Run the credential setup in the official lab privately when package access
+requires it.
+
+Once the approved artifacts are present and the previous release is active,
+use `bash scripts/deploy.sh --initialize "$previous_image"` to initialize state
+once. Use `bash scripts/deploy.sh "$candidate_image"` for promotion and
+`bash scripts/rollback.sh` to return to the recorded previous digest. These
+commands verify OCI and HTTP revision, item persistence and the runtime contract.
+If verification fails after a switch, the runbook attempts one return to the
+starting image. An interrupted or failed recovery leaves
+`deploy/state/pending-operation`. Compare its coordinates with the active
+container and both state records before retrying. Image rollback leaves
+PostgreSQL data in place.
